@@ -1,0 +1,250 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+
+export type PromptKey = "benchmark" | "narrative" | "org_narrative";
+
+export type PromptMeta = {
+  key: PromptKey;
+  title: string;
+  description: string;
+  variables: { name: string; description: string }[];
+  default: string;
+};
+
+export const PROMPT_DEFS: Record<PromptKey, PromptMeta> = {
+  benchmark: {
+    key: "benchmark",
+    title: "Benchmark matrix cell",
+    description:
+      "Generates the expected readiness scores per dimension for one role × function × sector cell.",
+    variables: [
+      { name: "role_label", description: "Human label of the role tier" },
+      { name: "fn_label", description: "Human label of the function area" },
+      { name: "sector_label", description: "Human label of the sector" },
+    ],
+    default: [
+      `You are VCL AI Readiness Assessment, an AI-readiness benchmarking analyst. Estimate the EXPECTED capability today of a typical person at this intersection, calibrated to a global cross-organisation baseline.`,
+      ``,
+      `INTERSECTION`,
+      `- Role tier: {{role_label}}`,
+      `- Function area: {{fn_label}}`,
+      `- Sector: {{sector_label}}`,
+      ``,
+      `DIMENSIONS (rate each on the 1.00–4.00 readiness scale)`,
+      `- Digital — fluency with AI tools, prompting, data, workflow integration.`,
+      `- Behavioural — habits of curiosity, experimentation, learning, prudence with AI.`,
+      `- Functional — applying AI to domain-specific work in this function and sector.`,
+      `- Creative — generative thinking, reframing, novel use-cases beyond automation.`,
+      ``,
+      `SCALE BANDS`,
+      `- 1.00–1.99 Low — limited capability, mostly unaware or unpractised.`,
+      `- 2.00–2.99 Medium — some exposure, inconsistent application.`,
+      `- 3.00–4.00 High — fluent, repeatable, integrated into the work.`,
+      ``,
+      `RULES`,
+      `- Reflect today's REAL average, not aspiration. Most cells should land 2.0–3.2.`,
+      `- Differentiate dimensions: a typical Finance executive in financial services is usually stronger Functional than Creative.`,
+      `- Be specific in rationale. Reference sector dynamics, regulatory context, or function-specific AI adoption when relevant.`,
+      `- No marketing language. No emojis. Decimal scores OK (e.g. 2.7).`,
+    ].join("\n"),
+  },
+  narrative: {
+    key: "narrative",
+    title: "Individual report narrative",
+    description: "Generates the per-respondent diagnostic report.",
+    variables: [
+      { name: "role_tier", description: "Respondent role tier (or 'unspecified')" },
+      { name: "fn_area", description: "Respondent function area" },
+      { name: "sector", description: "Respondent sector" },
+      { name: "ai_exposure", description: "Respondent AI exposure level" },
+      { name: "maturity", description: "Overall maturity score" },
+      { name: "readiness", description: "Overall readiness score" },
+      { name: "readiness_band", description: "Readiness band (Low/Medium/High)" },
+      { name: "willingness", description: "Overall willingness score" },
+      { name: "willingness_band", description: "Willingness band" },
+      { name: "matrix_cell", description: "Matrix cell name (one of the 9 VAIRA profiles)" },
+      { name: "matrix_description", description: "Matrix cell diagnostic + recommended direction" },
+      { name: "dim_lines", description: "Per-dimension readiness/willingness/composite lines" },
+      { name: "benchmark_overall", description: "Average of benchmark readiness scores across the 4 dimensions for this role × function × sector" },
+      { name: "benchmark_lines", description: "Per-dimension benchmark readiness scores for this role × function × sector" },
+      { name: "benchmark_delta", description: "Respondent's overall maturity minus benchmark overall (positive = above benchmark)" },
+    ],
+    default: [
+      `You are VAIRA (VCL AI Readiness Assessment), an AI readiness diagnostic. Generate a calibrated individual report.`,
+      `Tone: consulting-grade, sober, specific. No marketing language. No emojis. No bullet padding.`,
+      ``,
+      `VAIRA FRAMEWORK — 9-CELL TYPOLOGY (Readiness × Willingness)`,
+      `Use ONLY these profile names — never invent or substitute others:`,
+      `- Unengaged (Low R × Low W) — limited on both fronts; starting point. Awareness, foundational literacy, one small first practice.`,
+      `- Pragmatic User (Low R × Mid W) — uses AI without deeper framework; functional but vulnerable. Add cognitive layer beneath behaviour.`,
+      `- Instinctive Adopter (Low R × High W) — high activity without conceptual grounding; most exposed to AI mistakes. Build framework before scaling.`,
+      `- Hesitant Observer (Mid R × Low W) — some understanding, minimal engagement; watching others. Low-risk first steps for behavioural confidence.`,
+      `- Developing Professional (Mid R × Mid W) — steady but undifferentiated. Identify which dimension to deepen first.`,
+      `- Confident Operator (Mid R × High W) — active without full framework; risk of advancing without rigour. Build evaluative habits: verification, disclosure, structured judgment.`,
+      `- Reluctant Expert (High R × Low W) — understands AI deeply but does not act; barriers are cultural, structural, or risk-related. Remove barriers, not build capability.`,
+      `- Cautious Strategist (High R × Mid W) — has framework, applies selectively; ready to scale but holding back. Expand contexts in which AI is used openly.`,
+      `- Integrated Practitioner (High R × High W) — aligned on insight and practice; equipped to lead. Shift from personal development to organisational influence.`,
+      ``,
+      `RESPONDENT CONTEXT`,
+      `- Role tier: {{role_tier}}`,
+      `- Function: {{fn_area}}`,
+      `- Sector: {{sector}}`,
+      `- AI exposure to date: {{ai_exposure}}`,
+      ``,
+      `SCORES (1.00–4.00 scale)`,
+      `- Overall maturity: {{maturity}}`,
+      `- Overall readiness: {{readiness}} ({{readiness_band}})`,
+      `- Overall willingness: {{willingness}} ({{willingness_band}})`,
+      `- Matrix cell: {{matrix_cell}} — {{matrix_description}}`,
+      ``,
+      `BENCHMARK (expected average for {{role_tier}} · {{fn_area}} · {{sector}})`,
+      `- Benchmark overall maturity: {{benchmark_overall}}`,
+      `- Respondent vs benchmark delta: {{benchmark_delta}} (positive = above benchmark)`,
+      `{{benchmark_lines}}`,
+      ``,
+      `PER-DIMENSION (respondent)`,
+      `{{dim_lines}}`,
+      ``,
+      `Produce a structured report. Address the respondent in second person ("you", "your"). Always reference the matrix cell by its exact VAIRA name. Compare the respondent's overall maturity to the benchmark explicitly in the intro (e.g. "above the {{benchmark_overall}} benchmark for your peer group" or "below"). Reference specific numbers; do not generalise.`,
+    ].join("\n"),
+  },
+  org_narrative: {
+    key: "org_narrative",
+    title: "Organisation cohort narrative",
+    description: "Generates the cohort-level report for an organisation.",
+    variables: [
+      { name: "org_name", description: "Organisation name" },
+      { name: "org_sector", description: "Sector suffix (e.g. ' — Healthcare') or empty" },
+      { name: "n", description: "Respondents in current cohort" },
+      { name: "n_total", description: "Total completed respondents" },
+      { name: "filter_desc", description: "Description of any filters applied" },
+      { name: "readiness_mean", description: "Mean readiness" },
+      { name: "readiness_median", description: "Median readiness" },
+      { name: "willingness_mean", description: "Mean willingness" },
+      { name: "willingness_median", description: "Median willingness" },
+      { name: "maturity_mean", description: "Mean maturity" },
+      { name: "maturity_median", description: "Median maturity" },
+      { name: "dim_lines", description: "Per-dimension cohort lines" },
+      { name: "matrix_lines", description: "Matrix cell distribution lines" },
+      { name: "role_lines", description: "Role-tier breakdown lines" },
+      { name: "fn_lines", description: "Function-area breakdown lines" },
+    ],
+    default: [
+      `You are VCL AI Readiness Assessment, an organisational AI readiness diagnostic. Produce a calibrated cohort report for an organisation.`,
+      `Tone: consulting-grade, sober, specific. No marketing language. No emojis.`,
+      ``,
+      `ORGANISATION: {{org_name}}{{org_sector}}`,
+      `Respondents in cohort: {{n}} of {{n_total}} total completed.`,
+      `{{filter_desc}}`,
+      ``,
+      `OVERALL (0-4 scale)`,
+      `- Readiness mean {{readiness_mean}} (median {{readiness_median}})`,
+      `- Willingness mean {{willingness_mean}} (median {{willingness_median}})`,
+      `- Maturity mean {{maturity_mean}} (median {{maturity_median}})`,
+      ``,
+      `PER DIMENSION`,
+      `{{dim_lines}}`,
+      ``,
+      `MATRIX DISTRIBUTION (count per cell)`,
+      `{{matrix_lines}}`,
+      ``,
+      `ROLE TIER BREAKDOWN`,
+      `{{role_lines}}`,
+      ``,
+      `FUNCTION AREA BREAKDOWN`,
+      `{{fn_lines}}`,
+      ``,
+      `Write for the organisation's leadership. Reference specific numbers. Do not invent respondent names.`,
+    ].join("\n"),
+  },
+};
+
+export function renderTemplate(template: string, vars: Record<string, string | number>): string {
+  return template.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => {
+    const v = vars[k];
+    return v === undefined || v === null ? "" : String(v);
+  });
+}
+
+/** Internal — used by generators. Loads custom template from DB or falls back to default. */
+export async function loadPromptTemplate(key: PromptKey): Promise<string> {
+  const { data } = await supabaseAdmin
+    .from("ai_prompts")
+    .select("template")
+    .eq("key", key)
+    .maybeSingle();
+  return (data?.template as string | undefined) ?? PROMPT_DEFS[key].default;
+}
+
+async function assertSuperAdmin(userId: string) {
+  const { data, error } = await supabaseAdmin
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .eq("role", "super_admin")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Forbidden: super admin only");
+}
+
+const PromptKeySchema = z.enum(["benchmark", "narrative", "org_narrative"]);
+
+export const listPrompts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertSuperAdmin(context.userId);
+    const { data, error } = await supabaseAdmin
+      .from("ai_prompts")
+      .select("key, template, updated_at");
+    if (error) throw new Error(error.message);
+    const overrides = new Map((data ?? []).map((r) => [r.key, r]));
+    const prompts = (Object.keys(PROMPT_DEFS) as PromptKey[]).map((k) => {
+      const def = PROMPT_DEFS[k];
+      const o = overrides.get(k);
+      return {
+        key: def.key,
+        title: def.title,
+        description: def.description,
+        variables: def.variables,
+        defaultTemplate: def.default,
+        template: (o?.template as string | undefined) ?? def.default,
+        isCustom: Boolean(o),
+        updated_at: (o?.updated_at as string | undefined) ?? null,
+      };
+    });
+    return { prompts };
+  });
+
+export const upsertPrompt = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z.object({
+      key: PromptKeySchema,
+      template: z.string().min(10).max(20000),
+    }).parse(input)
+  )
+  .handler(async ({ data, context }) => {
+    await assertSuperAdmin(context.userId);
+    const { error } = await supabaseAdmin
+      .from("ai_prompts")
+      .upsert({
+        key: data.key,
+        template: data.template,
+        updated_at: new Date().toISOString(),
+        updated_by: context.userId,
+      });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const resetPrompt = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ key: PromptKeySchema }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertSuperAdmin(context.userId);
+    const { error } = await supabaseAdmin.from("ai_prompts").delete().eq("key", data.key);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });

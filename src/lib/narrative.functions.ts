@@ -1,0 +1,115 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { generateText, Output } from "ai";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { getAiModel } from "./ai-model.server";
+import { DIMENSION_LABEL, MATRIX_CELL_DESCRIPTION, type ComputedScores } from "./scoring";
+
+
+const NarrativeSchema = z.object({
+  headline: z.string().describe("A single declarative sentence (max 14 words) capturing this respondent's posture."),
+  intro: z.string().describe("Two short paragraphs (3-4 sentences each) framing the overall result in plain, consulting-grade language. No fluff. Refer to the matrix cell by name."),
+  dimensions: z.array(z.object({
+    dimension: z.enum(["digital", "behavioural", "functional", "creative"]),
+    commentary: z.string().describe("2-3 sentences interpreting this dimension's readiness vs willingness for this specific respondent."),
+  })).length(4),
+  matrix_interpretation: z.string().describe("3-4 sentences interpreting what occupying the named matrix cell means for someone in this role/function/sector."),
+  recommendations: z.array(z.object({
+    title: z.string().describe("Imperative verb phrase, max 8 words."),
+    body: z.string().describe("1-2 sentences explaining the action and the expected effect."),
+  })).min(3).max(5).describe("3-5 specific, sequenced next moves. Concrete, not generic."),
+});
+
+export type Narrative = z.infer<typeof NarrativeSchema>;
+
+export const generateNarrative = createServerFn({ method: "POST" })
+  .inputValidator((input) =>
+    z.object({
+      attemptId: z.string().uuid(),
+      reportToken: z.string().min(8),
+    }).parse(input)
+  )
+  .handler(async ({ data }): Promise<{ narrative: Narrative }> => {
+    const { data: attempt, error } = await supabaseAdmin
+      .from("assessment_attempts")
+      .select("id, report_token, scores, matrix_cell, maturity_level, role_tier, fn_area, ai_exposure, sector, narrative")
+      .eq("id", data.attemptId)
+      .single();
+    if (error || !attempt) throw new Error("Attempt not found");
+    if (attempt.report_token !== data.reportToken) throw new Error("Invalid token");
+
+    // Return cached narrative if already generated
+    if (attempt.narrative) return { narrative: attempt.narrative as Narrative };
+    if (!attempt.scores) throw new Error("Scores not computed yet");
+    const model = await getAiModel();
+
+
+    const scores = attempt.scores as ComputedScores;
+    const dimLines = scores.dimensions
+      .map((d) => `- ${DIMENSION_LABEL[d.dimension]}: readiness ${d.readiness.toFixed(2)}, willingness ${d.willingness.toFixed(2)}, composite ${d.fit.toFixed(2)}`)
+      .join("\n");
+
+    // Fetch matching benchmark (role × function × sector) and compute its overall = avg of 4 dim readiness scores.
+    let benchmarkOverall = "unavailable";
+    let benchmarkLines = "- Benchmark not available for this role × function × sector combination.";
+    let benchmarkDelta = "n/a";
+    if (attempt.role_tier && attempt.fn_area && attempt.sector) {
+      const { data: bench } = await supabaseAdmin
+        .from("benchmarks")
+        .select("digital_readiness, behavioural_readiness, functional_readiness, creative_readiness")
+        .eq("role_tier", attempt.role_tier as any)
+        .eq("fn_area", attempt.fn_area)
+        .eq("sector", attempt.sector)
+        .maybeSingle();
+      if (bench) {
+        const vals = [bench.digital_readiness, bench.behavioural_readiness, bench.functional_readiness, bench.creative_readiness]
+          .filter((v): v is number => typeof v === "number");
+        if (vals.length) {
+          const avg = vals.reduce((s, n) => s + n, 0) / vals.length;
+          benchmarkOverall = avg.toFixed(2);
+          benchmarkDelta = (scores.maturity - avg).toFixed(2);
+          benchmarkLines = [
+            `- Digital benchmark: ${bench.digital_readiness?.toFixed(2) ?? "—"}`,
+            `- Behavioural benchmark: ${bench.behavioural_readiness?.toFixed(2) ?? "—"}`,
+            `- Functional benchmark: ${bench.functional_readiness?.toFixed(2) ?? "—"}`,
+            `- Creative benchmark: ${bench.creative_readiness?.toFixed(2) ?? "—"}`,
+          ].join("\n");
+        }
+      }
+    }
+
+    const { loadPromptTemplate, renderTemplate } = await import("./prompts.functions");
+    const tpl = await loadPromptTemplate("narrative");
+    const prompt = renderTemplate(tpl, {
+      role_tier: attempt.role_tier ?? "unspecified",
+      fn_area: attempt.fn_area ?? "unspecified",
+      sector: attempt.sector ?? "unspecified",
+      ai_exposure: attempt.ai_exposure ?? "unspecified",
+      maturity: scores.maturity.toFixed(2),
+      readiness: scores.readiness.toFixed(2),
+      readiness_band: scores.band.readiness,
+      willingness: scores.willingness.toFixed(2),
+      willingness_band: scores.band.willingness,
+      matrix_cell: scores.matrixCell,
+      matrix_description: MATRIX_CELL_DESCRIPTION[scores.matrixCell] ?? "",
+      dim_lines: dimLines,
+      benchmark_overall: benchmarkOverall,
+      benchmark_lines: benchmarkLines,
+      benchmark_delta: benchmarkDelta,
+    });
+
+    const { experimental_output } = await generateText({
+      model,
+      experimental_output: Output.object({ schema: NarrativeSchema }),
+      prompt,
+    });
+
+    const narrative = experimental_output as Narrative;
+
+    await supabaseAdmin
+      .from("assessment_attempts")
+      .update({ narrative: narrative as any })
+      .eq("id", data.attemptId);
+
+    return { narrative };
+  });

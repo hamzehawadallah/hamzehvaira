@@ -1,0 +1,1 @@
+ALTER TABLE public.benchmarks ALTER COLUMN role_tier TYPE text USING role_tier::text;

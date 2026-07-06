@@ -1,0 +1,1 @@
+ALTER TABLE public.assessment_attempts ADD COLUMN IF NOT EXISTS narrative jsonb;
