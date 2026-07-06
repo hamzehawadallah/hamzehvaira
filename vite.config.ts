@@ -7,8 +7,11 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
 // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
-// @cloudflare/vite-plugin builds from this — wrangler.jsonc main alone is insufficient.
 export default defineConfig({
+  // @lovable.dev/vite-tanstack-config defaults the Nitro build to the `cloudflare-module`
+  // preset. This app deploys to plain Node hosting, so force the standard node-server preset
+  // (outputs .output/server/index.mjs, started with `node .output/server/index.mjs`).
+  nitro: { preset: "node-server" },
   tanstackStart: {
     server: { entry: "server" },
   },
