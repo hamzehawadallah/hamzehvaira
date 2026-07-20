@@ -24,6 +24,7 @@ export type Database = {
           invited_at: string
           last_emailed_at: string | null
           name: string | null
+          source: string
         }
         Insert: {
           activity_id: string
@@ -34,6 +35,7 @@ export type Database = {
           invited_at?: string
           last_emailed_at?: string | null
           name?: string | null
+          source?: string
         }
         Update: {
           activity_id?: string
@@ -44,6 +46,7 @@ export type Database = {
           invited_at?: string
           last_emailed_at?: string | null
           name?: string | null
+          source?: string
         }
         Relationships: [
           {
@@ -110,6 +113,8 @@ export type Database = {
           id: string
           name: string
           organization_id: string | null
+          public_link_enabled: boolean
+          public_token: string
           status: string
           updated_at: string
           version_id: string
@@ -120,6 +125,8 @@ export type Database = {
           id?: string
           name: string
           organization_id?: string | null
+          public_link_enabled?: boolean
+          public_token?: string
           status?: string
           updated_at?: string
           version_id: string
@@ -130,6 +137,8 @@ export type Database = {
           id?: string
           name?: string
           organization_id?: string | null
+          public_link_enabled?: boolean
+          public_token?: string
           status?: string
           updated_at?: string
           version_id?: string

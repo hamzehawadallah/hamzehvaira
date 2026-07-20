@@ -91,7 +91,7 @@ export const getActivity = createServerFn({ method: "POST" })
     await assertSuperAdmin(context.userId);
     const { data: act, error } = await supabaseAdmin
       .from("assessment_activities")
-      .select("id, name, organization_id, version_id, status, created_at")
+      .select("id, name, organization_id, version_id, status, created_at, public_token, public_link_enabled")
       .eq("id", data.id)
       .single();
     if (error || !act) throw new Error("Activity not found");
@@ -102,7 +102,7 @@ export const getActivity = createServerFn({ method: "POST" })
         : Promise.resolve({ data: null as any }),
       supabaseAdmin.from("assessment_versions").select("id, version, title").eq("id", act.version_id).maybeSingle(),
       supabaseAdmin.from("activity_participants")
-        .select("id, email, name, invite_token, invited_at, last_emailed_at")
+        .select("id, email, name, invite_token, invited_at, last_emailed_at, source")
         .eq("activity_id", act.id)
         .order("invited_at", { ascending: true }),
       supabaseAdmin.from("assessment_attempts")
@@ -355,6 +355,33 @@ export const setActivityStatus = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+/** Turn the open link on/off, or rotate it to invalidate a link already shared. */
+export const setActivityPublicLink = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z.object({
+      id: z.string().uuid(),
+      enabled: z.boolean().optional(),
+      regenerate: z.boolean().optional(),
+    }).parse(input)
+  )
+  .handler(async ({ data, context }) => {
+    await assertSuperAdmin(context.userId);
+    const patch: { public_link_enabled?: boolean; public_token?: string } = {};
+    if (data.enabled !== undefined) patch.public_link_enabled = data.enabled;
+    if (data.regenerate) patch.public_token = randomToken();
+    if (Object.keys(patch).length === 0) throw new Error("Nothing to update");
+
+    const { data: updated, error } = await supabaseAdmin
+      .from("assessment_activities")
+      .update(patch)
+      .eq("id", data.id)
+      .select("public_token, public_link_enabled")
+      .single();
+    if (error || !updated) throw new Error(error?.message ?? "Failed to update link");
+    return updated;
+  });
+
 // ---- Anonymous (token-based) participant flow ----
 
 export const resolveInvite = createServerFn({ method: "POST" })
@@ -410,6 +437,169 @@ export const resolveInvite = createServerFn({ method: "POST" })
       duplicate: duplicate ? { attemptId: duplicate.id, reportToken: duplicate.report_token, completedAt: duplicate.completed_at } : null,
       inProgress: (inProgress ?? [])[0] ? { attemptId: inProgress![0].id, reportToken: inProgress![0].report_token } : null,
     };
+  });
+
+// ---- Open activity link (anyone with the link can join) ----
+
+/** Loads the activity behind a public share token. No participant is created yet. */
+export const resolvePublicActivity = createServerFn({ method: "POST" })
+  .inputValidator((input) => z.object({ token: z.string().min(8).max(200) }).parse(input))
+  .handler(async ({ data }) => {
+    const { data: act } = await supabaseAdmin
+      .from("assessment_activities")
+      .select("id, name, organization_id, version_id, status, public_link_enabled")
+      .eq("public_token", data.token)
+      .maybeSingle();
+    if (!act) return { ok: false as const, reason: "not_found" as const };
+    if (!act.public_link_enabled) return { ok: false as const, reason: "disabled" as const };
+
+    let organization: { id: string; name: string; slug: string } | null = null;
+    if (act.organization_id) {
+      const { data: org } = await supabaseAdmin
+        .from("organizations").select("id, name, slug").eq("id", act.organization_id).maybeSingle();
+      organization = (org as any) ?? null;
+    }
+
+    return {
+      ok: true as const,
+      activity: { id: act.id, name: act.name, status: act.status, version_id: act.version_id },
+      organization,
+    };
+  });
+
+/**
+ * Looks up what a given email has already done in this activity, so the join page
+ * can offer "resume" / "open my report" instead of silently starting a duplicate.
+ */
+export const lookupPublicActivityEmail = createServerFn({ method: "POST" })
+  .inputValidator((input) =>
+    z.object({
+      token: z.string().min(8).max(200),
+      email: z.string().email().max(320),
+    }).parse(input)
+  )
+  .handler(async ({ data }) => {
+    const email = data.email.trim().toLowerCase();
+    const { data: act } = await supabaseAdmin
+      .from("assessment_activities")
+      .select("id, public_link_enabled")
+      .eq("public_token", data.token)
+      .maybeSingle();
+    if (!act || !act.public_link_enabled) return { ok: false as const };
+
+    const [{ data: priorCompleted }, { data: inProgress }] = await Promise.all([
+      supabaseAdmin
+        .from("assessment_attempts")
+        .select("id, report_token, completed_at")
+        .eq("activity_id", act.id)
+        .eq("status", "completed")
+        .ilike("respondent_email", email)
+        .order("completed_at", { ascending: false })
+        .limit(1),
+      supabaseAdmin
+        .from("assessment_attempts")
+        .select("id, report_token")
+        .eq("activity_id", act.id)
+        .eq("status", "in_progress")
+        .ilike("respondent_email", email)
+        .order("started_at", { ascending: false })
+        .limit(1),
+    ]);
+
+    const dup = (priorCompleted ?? [])[0] ?? null;
+    const wip = (inProgress ?? [])[0] ?? null;
+    return {
+      ok: true as const,
+      duplicate: dup ? { attemptId: dup.id, reportToken: dup.report_token, completedAt: dup.completed_at } : null,
+      inProgress: wip ? { attemptId: wip.id, reportToken: wip.report_token } : null,
+    };
+  });
+
+/**
+ * Enrolls the visitor as a participant of the activity (source 'self') and starts
+ * an attempt tagged with activity_id. Mirrors beginActivityAttempt, except the
+ * email comes from the visitor rather than from a pre-created invite row.
+ */
+export const beginPublicActivityAttempt = createServerFn({ method: "POST" })
+  .inputValidator((input) =>
+    z.object({
+      token: z.string().min(8).max(200),
+      name: z.string().min(1).max(200),
+      email: z.string().email().max(320),
+      resubmit: z.boolean().optional(),
+    }).parse(input)
+  )
+  .handler(async ({ data }) => {
+    const email = data.email.trim().toLowerCase();
+    const name = data.name.trim();
+
+    const { data: act } = await supabaseAdmin
+      .from("assessment_activities")
+      .select("id, organization_id, version_id, status, public_link_enabled")
+      .eq("public_token", data.token)
+      .maybeSingle();
+    if (!act) throw new Error("This link is not valid.");
+    if (!act.public_link_enabled) throw new Error("This link has been turned off.");
+    if (act.status !== "active") throw new Error("This activity is closed.");
+
+    // Enroll as a participant. Existing rows (invited or self) are left untouched
+    // so we never clobber an invite_token that has already been emailed out.
+    const { data: existingPart } = await supabaseAdmin
+      .from("activity_participants")
+      .select("id, name")
+      .eq("activity_id", act.id)
+      .ilike("email", email)
+      .maybeSingle();
+
+    if (!existingPart) {
+      await supabaseAdmin
+        .from("activity_participants")
+        .insert({
+          activity_id: act.id,
+          email,
+          name: name || null,
+          invite_token: randomToken(),
+          source: "self",
+        })
+        // Concurrent submits from the same email race on UNIQUE(activity_id, email);
+        // losing the race is fine, the row exists either way.
+        .select("id")
+        .maybeSingle();
+    } else if (!existingPart.name && name) {
+      await supabaseAdmin
+        .from("activity_participants")
+        .update({ name })
+        .eq("id", existingPart.id);
+    }
+
+    if (!data.resubmit) {
+      const { data: existing } = await supabaseAdmin
+        .from("assessment_attempts")
+        .select("id, report_token")
+        .eq("activity_id", act.id)
+        .eq("status", "in_progress")
+        .ilike("respondent_email", email)
+        .order("started_at", { ascending: false })
+        .limit(1);
+      if (existing && existing[0]) {
+        return { attemptId: existing[0].id, reportToken: existing[0].report_token! };
+      }
+    }
+
+    const { data: ins, error } = await supabaseAdmin
+      .from("assessment_attempts")
+      .insert({
+        version_id: act.version_id,
+        status: "in_progress",
+        respondent_name: name,
+        respondent_email: email,
+        organization_id: act.organization_id,
+        activity_id: act.id,
+      })
+      .select("id, report_token")
+      .single();
+    if (error || !ins) throw new Error(error?.message ?? "Could not start attempt");
+    return { attemptId: ins.id, reportToken: ins.report_token! };
   });
 
 export const beginActivityAttempt = createServerFn({ method: "POST" })

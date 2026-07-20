@@ -17,6 +17,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ReportAttemptIdRouteImport } from './routes/report.$attemptId'
 import { Route as AuthenticatedMeRouteImport } from './routes/_authenticated/me'
 import { Route as AuthenticatedOrgIndexRouteImport } from './routes/_authenticated/org/index'
+import { Route as AssessmentJoinTokenRouteImport } from './routes/assessment_.join.$token'
 import { Route as AssessmentInviteTokenRouteImport } from './routes/assessment_.invite.$token'
 import { Route as AuthenticatedAdminPromptsRouteImport } from './routes/_authenticated/admin/prompts'
 import { Route as AuthenticatedAdminPreambleRouteImport } from './routes/_authenticated/admin/preamble'
@@ -74,6 +75,11 @@ const AuthenticatedOrgIndexRoute = AuthenticatedOrgIndexRouteImport.update({
   id: '/org/',
   path: '/org/',
   getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AssessmentJoinTokenRoute = AssessmentJoinTokenRouteImport.update({
+  id: '/assessment_/join/$token',
+  path: '/assessment/join/$token',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AssessmentInviteTokenRoute = AssessmentInviteTokenRouteImport.update({
   id: '/assessment_/invite/$token',
@@ -196,6 +202,7 @@ export interface FileRoutesByFullPath {
   '/admin/preamble': typeof AuthenticatedAdminPreambleRoute
   '/admin/prompts': typeof AuthenticatedAdminPromptsRoute
   '/assessment/invite/$token': typeof AssessmentInviteTokenRoute
+  '/assessment/join/$token': typeof AssessmentJoinTokenRoute
   '/org/': typeof AuthenticatedOrgIndexRoute
   '/admin/activities/$id': typeof AuthenticatedAdminActivitiesIdRoute
   '/admin/activities/new': typeof AuthenticatedAdminActivitiesNewRoute
@@ -223,6 +230,7 @@ export interface FileRoutesByTo {
   '/admin/preamble': typeof AuthenticatedAdminPreambleRoute
   '/admin/prompts': typeof AuthenticatedAdminPromptsRoute
   '/assessment/invite/$token': typeof AssessmentInviteTokenRoute
+  '/assessment/join/$token': typeof AssessmentJoinTokenRoute
   '/org': typeof AuthenticatedOrgIndexRoute
   '/admin/activities/$id': typeof AuthenticatedAdminActivitiesIdRoute
   '/admin/activities/new': typeof AuthenticatedAdminActivitiesNewRoute
@@ -252,6 +260,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/preamble': typeof AuthenticatedAdminPreambleRoute
   '/_authenticated/admin/prompts': typeof AuthenticatedAdminPromptsRoute
   '/assessment_/invite/$token': typeof AssessmentInviteTokenRoute
+  '/assessment_/join/$token': typeof AssessmentJoinTokenRoute
   '/_authenticated/org/': typeof AuthenticatedOrgIndexRoute
   '/_authenticated/admin/activities/$id': typeof AuthenticatedAdminActivitiesIdRoute
   '/_authenticated/admin/activities/new': typeof AuthenticatedAdminActivitiesNewRoute
@@ -281,6 +290,7 @@ export interface FileRouteTypes {
     | '/admin/preamble'
     | '/admin/prompts'
     | '/assessment/invite/$token'
+    | '/assessment/join/$token'
     | '/org/'
     | '/admin/activities/$id'
     | '/admin/activities/new'
@@ -308,6 +318,7 @@ export interface FileRouteTypes {
     | '/admin/preamble'
     | '/admin/prompts'
     | '/assessment/invite/$token'
+    | '/assessment/join/$token'
     | '/org'
     | '/admin/activities/$id'
     | '/admin/activities/new'
@@ -336,6 +347,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/preamble'
     | '/_authenticated/admin/prompts'
     | '/assessment_/invite/$token'
+    | '/assessment_/join/$token'
     | '/_authenticated/org/'
     | '/_authenticated/admin/activities/$id'
     | '/_authenticated/admin/activities/new'
@@ -356,6 +368,7 @@ export interface RootRouteChildren {
   SignupRoute: typeof SignupRoute
   ReportAttemptIdRoute: typeof ReportAttemptIdRoute
   AssessmentInviteTokenRoute: typeof AssessmentInviteTokenRoute
+  AssessmentJoinTokenRoute: typeof AssessmentJoinTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -415,6 +428,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/org/'
       preLoaderRoute: typeof AuthenticatedOrgIndexRouteImport
       parentRoute: typeof AuthenticatedRoute
+    }
+    '/assessment_/join/$token': {
+      id: '/assessment_/join/$token'
+      path: '/assessment/join/$token'
+      fullPath: '/assessment/join/$token'
+      preLoaderRoute: typeof AssessmentJoinTokenRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/assessment_/invite/$token': {
       id: '/assessment_/invite/$token'
@@ -606,7 +626,18 @@ const rootRouteChildren: RootRouteChildren = {
   SignupRoute: SignupRoute,
   ReportAttemptIdRoute: ReportAttemptIdRoute,
   AssessmentInviteTokenRoute: AssessmentInviteTokenRoute,
+  AssessmentJoinTokenRoute: AssessmentJoinTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

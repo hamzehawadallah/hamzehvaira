@@ -8,6 +8,7 @@ import {
   removeParticipant,
   resendInvite,
   setActivityStatus,
+  setActivityPublicLink,
 } from "@/lib/activities.functions";
 import { getOrganization } from "@/lib/organizations.functions";
 
@@ -25,6 +26,7 @@ function ActivityDetailPage() {
   const remove = useServerFn(removeParticipant);
   const resend = useServerFn(resendInvite);
   const setStatus = useServerFn(setActivityStatus);
+  const setPublicLink = useServerFn(setActivityPublicLink);
 
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,6 +79,27 @@ function ActivityDetailPage() {
 
   const inviteLinkFor = (token: string) =>
     typeof window === "undefined" ? "" : `${window.location.origin}/assessment/invite/${encodeURIComponent(token)}`;
+
+  const publicLink = !data?.activity.public_token || typeof window === "undefined"
+    ? ""
+    : `${window.location.origin}/assessment/join/${encodeURIComponent(data.activity.public_token)}`;
+
+  const onTogglePublicLink = async () => {
+    if (!data) return;
+    try {
+      await setPublicLink({ data: { id, enabled: !data.activity.public_link_enabled } });
+      await load();
+    } catch (e: any) { setError(e?.message ?? "Failed to update link"); }
+  };
+
+  const onRegeneratePublicLink = async () => {
+    if (!confirm("Generate a new link? The current link will stop working immediately.")) return;
+    try {
+      await setPublicLink({ data: { id, regenerate: true } });
+      setNotice("A new shareable link has been generated.");
+      await load();
+    } catch (e: any) { setError(e?.message ?? "Failed to regenerate link"); }
+  };
 
   const manualParticipants = useMemo(() => {
     const map = new Map<string, { email: string; name: string | null }>();
@@ -184,6 +207,47 @@ function ActivityDetailPage() {
                   Cohort report →
                 </Link>
               )}
+            </div>
+          </section>
+        )}
+
+        {data && (
+          <section className="border border-foreground p-6 mb-10">
+            <div className="flex items-baseline justify-between gap-4 mb-2">
+              <h2 className="font-mono text-[10px] uppercase tracking-[0.3em] text-muted-foreground">Shareable link</h2>
+              <span className={`font-mono text-[10px] uppercase tracking-widest ${data.activity.public_link_enabled ? "text-accent" : "text-muted-foreground"}`}>
+                {data.activity.public_link_enabled ? "on" : "off"}
+              </span>
+            </div>
+            <p className="font-serif italic text-sm text-muted-foreground mb-4">
+              Anyone who opens this link can take the assessment. They're enrolled as a participant of
+              this activity and their results roll up into the cohort report.
+            </p>
+            <div className="border border-border p-3 mb-4 overflow-x-auto">
+              <code className={`font-mono text-xs whitespace-nowrap ${data.activity.public_link_enabled ? "" : "line-through opacity-50"}`}>
+                {publicLink || "—"}
+              </code>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <button
+                onClick={() => copy(publicLink, "public")}
+                disabled={!publicLink || !data.activity.public_link_enabled}
+                className="px-4 py-2 border border-foreground font-mono text-[11px] uppercase tracking-widest hover:bg-foreground hover:text-background transition-colors disabled:opacity-40"
+              >
+                {copied === "public" ? "Copied" : "Copy link"}
+              </button>
+              <button
+                onClick={onTogglePublicLink}
+                className="px-4 py-2 border border-border font-mono text-[11px] uppercase tracking-widest text-muted-foreground hover:border-foreground hover:text-foreground transition-colors"
+              >
+                {data.activity.public_link_enabled ? "Turn link off" : "Turn link on"}
+              </button>
+              <button
+                onClick={onRegeneratePublicLink}
+                className="px-4 py-2 border border-border font-mono text-[11px] uppercase tracking-widest text-muted-foreground hover:border-destructive hover:text-destructive transition-colors"
+              >
+                Generate new link
+              </button>
             </div>
           </section>
         )}
@@ -310,6 +374,12 @@ function ActivityDetailPage() {
                     <span className="truncate">{p.email}</span>
                     <span>·</span>
                     <span className={`font-mono text-[10px] uppercase tracking-widest ${status === "completed" ? "text-accent" : "text-muted-foreground"}`}>{status}</span>
+                    {p.source === "self" && (
+                      <>
+                        <span>·</span>
+                        <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">joined via link</span>
+                      </>
+                    )}
                     {att?.status === "completed" && (
                       <span className="font-mono text-[10px] uppercase tracking-widest">
                         · maturity {att.maturity_level?.toFixed?.(2) ?? "—"} · {att.matrix_cell ?? "—"}
