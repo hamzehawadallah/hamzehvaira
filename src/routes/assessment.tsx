@@ -269,7 +269,12 @@ function AssessmentPage() {
   }, [orgSlug, inviteToken]);
 
   const beginAttempt = async () => {
-    if (!versionId) return;
+    if (starting) return;
+    if (!versionId || !questions) {
+      // Don't swallow the click — tell the user why nothing happened.
+      toast.message("Still loading the assessment — one moment.");
+      return;
+    }
     if (!name.trim() || !email.trim() || !/^\S+@\S+\.\S+$/.test(email)) {
       toast.error("Enter a name and a valid email");
       return;
