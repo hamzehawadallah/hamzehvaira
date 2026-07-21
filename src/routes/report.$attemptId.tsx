@@ -11,7 +11,7 @@ import {
   type ComputedScores,
 } from "@/lib/scoring";
 import { generateNarrative, type Narrative } from "@/lib/narrative.functions";
-import { getBenchmarkFor, benchmarkToMap, type Benchmark } from "@/lib/benchmarks.functions";
+import { getBenchmarkAxes, getBenchmarkFor, benchmarkToMap, type Benchmark } from "@/lib/benchmarks.functions";
 import vairaLogoWhite from "@/assets/vaira-logo-white.png";
 import vairaLogo from "@/assets/vaira-logo.png";
 import { FactsCarousel } from "@/components/facts-carousel";
@@ -145,9 +145,11 @@ function ReportPage() {
   const [narrativeStatus, setNarrativeStatus] = useState<"idle" | "generating" | "ready" | "error">("idle");
   const [narrativeError, setNarrativeError] = useState<string | null>(null);
   const [benchmark, setBenchmark] = useState<Benchmark | null>(null);
+  const [axes, setAxes] = useState<Array<{ key: string; label: string }> | null>(null);
   const [revealed, setRevealed] = useState(false);
   const genNarrative = useServerFn(generateNarrative);
   const fetchBenchmark = useServerFn(getBenchmarkFor);
+  const fetchAxes = useServerFn(getBenchmarkAxes);
   const fetchReport = useServerFn(getReportByToken);
 
   useEffect(() => {
@@ -197,6 +199,13 @@ function ReportPage() {
       .then((r) => setBenchmark(r.benchmark))
       .catch(() => {/* benchmark optional */});
   }, [attempt, fetchBenchmark]);
+
+  // Which context variables are flagged as benchmark axes — drives the masthead chips
+  useEffect(() => {
+    fetchAxes()
+      .then((r) => setAxes(r.axes.map((a) => ({ key: a.key, label: a.label }))))
+      .catch(() => {/* fall back to the default facets */});
+  }, [fetchAxes]);
 
   if (error) {
     return (
@@ -354,10 +363,14 @@ function ReportPage() {
             </div>
           </div>
 
-          {/* KV facets as bordered chips */}
+          {/* KV facets as bordered chips — one per context variable flagged as a benchmark axis */}
           <div className="vcl-masthead-facets">
-            <Facet k="Role" v={attempt.role_tier?.replace(/_/g, " ")} />
-            <Facet k="Function" v={attempt.fn_area?.replace(/_/g, " ")} />
+            {(axes ?? DEFAULT_FACET_AXES)
+              .map((a) => ({ key: a.key, value: axisValue(attempt, a.key) }))
+              .filter((a) => !!a.value)
+              .map((a) => (
+                <Facet key={a.key} k={facetLabel(a.key)} v={a.value!.replace(/_/g, " ")} />
+              ))}
           </div>
         </div>
       </section>
@@ -651,6 +664,29 @@ function ReportPage() {
       </footer>
     </div>
   );
+}
+
+/* ---------- context-axis facets ---------- */
+
+/** Used until the flagged axes load, and if that fetch fails. */
+const DEFAULT_FACET_AXES = [{ key: "role_tier" }, { key: "fn_area" }];
+
+/** Short chip labels — the stored prompt is a full question, too long for a facet. */
+const FACET_LABEL: Record<string, string> = {
+  role_tier: "Role",
+  fn_area: "Function",
+  sector: "Sector",
+  ai_exposure: "AI exposure",
+};
+
+function facetLabel(key: string): string {
+  const l = FACET_LABEL[key] ?? key.replace(/_/g, " ");
+  return l.charAt(0).toUpperCase() + l.slice(1);
+}
+
+/** Axis values live on dedicated columns for the seeded keys, in context_answers otherwise. */
+function axisValue(attempt: Attempt, key: string): string | null {
+  return (attempt as unknown as Record<string, string | null>)[key] ?? attempt.context_answers?.[key] ?? null;
 }
 
 /* ---------- atoms ---------- */
