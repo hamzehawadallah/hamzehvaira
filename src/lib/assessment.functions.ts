@@ -189,10 +189,24 @@ export const finalizeAttempt = createServerFn({ method: "POST" })
       .eq("id", data.attemptId);
     if (uErr) throw uErr;
 
+    // The report link is only worth sending once the AI narrative exists, so
+    // generate it here and wait for it before the email goes out. If it fails
+    // the report page will retry lazily — but we still hold the email back.
+    let narrativeError: string | null = null;
+    try {
+      const { ensureNarrative } = await import("./narrative.functions");
+      await ensureNarrative(data.attemptId, data.reportToken);
+    } catch (e: any) {
+      narrativeError = e?.message ?? "Narrative generation failed";
+      console.error("[finalizeAttempt] narrative generation failed:", narrativeError);
+    }
+
     // Send the participant their individual result email (best-effort)
     let emailSent = false;
     let emailError: string | null = null;
-    if (attempt.respondent_email && data.reportBaseUrl) {
+    if (narrativeError) {
+      emailError = `Report not ready: ${narrativeError}`;
+    } else if (attempt.respondent_email && data.reportBaseUrl) {
       try {
         let orgName = "VCL AI Readiness Assessment";
         if (attempt.organization_id) {
@@ -220,5 +234,5 @@ export const finalizeAttempt = createServerFn({ method: "POST" })
       }
     }
 
-    return { ok: true, attemptId: data.attemptId, reportToken: data.reportToken, emailSent, emailError };
+    return { ok: true, attemptId: data.attemptId, reportToken: data.reportToken, emailSent, emailError, narrativeError };
   });

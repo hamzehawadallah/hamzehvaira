@@ -349,6 +349,10 @@ function AssessmentPage() {
       const res = await finalize({ data: { attemptId, reportToken, reportBaseUrl } });
       if (res?.emailSent) {
         toast.success("Your report has been emailed to you.");
+      } else if (res?.narrativeError) {
+        toast.message("Report ready", {
+          description: "Your report is opening here. The email copy could not be prepared this time.",
+        });
       } else if (res?.emailError) {
         toast.message("Report ready", { description: `Email could not be sent: ${res.emailError}` });
       }
@@ -768,7 +772,7 @@ function AssessmentPage() {
               disabled={!allAnswered || submitting}
               className="px-8 py-4 bg-foreground text-background font-mono text-xs uppercase tracking-widest hover:bg-accent transition-colors disabled:opacity-40"
             >
-              {submitting ? "Calibrating…" : "Generate report →"}
+              {submitting ? "Generating your report…" : "Generate report →"}
             </button>
           ) : current.is_intro ? (
             <button

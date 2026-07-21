@@ -23,24 +23,23 @@ const NarrativeSchema = z.object({
 
 export type Narrative = z.infer<typeof NarrativeSchema>;
 
-export const generateNarrative = createServerFn({ method: "POST" })
-  .inputValidator((input) =>
-    z.object({
-      attemptId: z.string().uuid(),
-      reportToken: z.string().min(8),
-    }).parse(input)
-  )
-  .handler(async ({ data }): Promise<{ narrative: Narrative }> => {
+/**
+ * Generate (or return the cached) narrative for an attempt.
+ * Callable directly on the server — finalizeAttempt awaits this before it
+ * emails the participant their report link, so the link never lands on an
+ * empty report.
+ */
+export async function ensureNarrative(attemptId: string, reportToken: string): Promise<Narrative> {
     const { data: attempt, error } = await supabaseAdmin
       .from("assessment_attempts")
       .select("id, report_token, scores, matrix_cell, maturity_level, role_tier, fn_area, ai_exposure, sector, context_answers, narrative")
-      .eq("id", data.attemptId)
+      .eq("id", attemptId)
       .single();
     if (error || !attempt) throw new Error("Attempt not found");
-    if (attempt.report_token !== data.reportToken) throw new Error("Invalid token");
+    if (attempt.report_token !== reportToken) throw new Error("Invalid token");
 
     // Return cached narrative if already generated
-    if (attempt.narrative) return { narrative: attempt.narrative as Narrative };
+    if (attempt.narrative) return attempt.narrative as Narrative;
     if (!attempt.scores) throw new Error("Scores not computed yet");
     const model = await getAiModel();
 
@@ -109,7 +108,18 @@ export const generateNarrative = createServerFn({ method: "POST" })
     await supabaseAdmin
       .from("assessment_attempts")
       .update({ narrative: narrative as any })
-      .eq("id", data.attemptId);
+      .eq("id", attemptId);
 
-    return { narrative };
+    return narrative;
+}
+
+export const generateNarrative = createServerFn({ method: "POST" })
+  .inputValidator((input) =>
+    z.object({
+      attemptId: z.string().uuid(),
+      reportToken: z.string().min(8),
+    }).parse(input)
+  )
+  .handler(async ({ data }): Promise<{ narrative: Narrative }> => {
+    return { narrative: await ensureNarrative(data.attemptId, data.reportToken) };
   });
