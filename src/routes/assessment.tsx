@@ -70,7 +70,7 @@ function AssessmentPage() {
   const accept = useServerFn(acceptInvitation);
   const [orgInfo, setOrgInfo] = useState<{ id: string; name: string; sector: string | null; version_id: string | null } | null>(null);
 
-  const [stage, setStage] = useState<"intro" | "running" | "completed">("intro");
+  const [stage, setStage] = useState<"loading" | "intro" | "running" | "completed">("intro");
   const [previousAttempt, setPreviousAttempt] = useState<{ id: string; token: string } | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -88,41 +88,51 @@ function AssessmentPage() {
 
   // Resolve org / invite first
   useEffect(() => {
+    const stored = loadStored();
+    // A stored attempt means we're most likely resuming straight into the questions.
+    // Showing the loading stage keeps the marketing landing page from flashing up
+    // for the whole duration of the fetches below only to be replaced.
+    if (stored) setStage("loading");
+
     (async () => {
-      let resolvedOrg: typeof orgInfo = null;
-      if (inviteToken) {
-        try {
-          const r = await getInvite({ data: { token: inviteToken } });
-          if (r.invitation && r.org) {
-            resolvedOrg = r.org as any;
-            setOrgInfo(resolvedOrg);
-            setEmail(r.invitation.email);
-            setEmailLocked(true);
+      // Org/invite resolution and the stored-attempt lookup don't depend on each
+      // other, so run them together rather than one after the other.
+      const [resolvedOrg, storedAttemptInfo] = await Promise.all([
+        (async (): Promise<typeof orgInfo> => {
+          if (inviteToken) {
+            try {
+              const r = await getInvite({ data: { token: inviteToken } });
+              if (r.invitation && r.org) {
+                setOrgInfo(r.org as any);
+                setEmail(r.invitation.email);
+                setEmailLocked(true);
+                return r.org as any;
+              }
+            } catch {}
+          } else if (orgSlug) {
+            try {
+              const r = await lookupOrg({ data: { slug: orgSlug } });
+              if (r.org) {
+                setOrgInfo(r.org as any);
+                return r.org as any;
+              }
+            } catch {}
           }
-        } catch {}
-      } else if (orgSlug) {
-        try {
-          const r = await lookupOrg({ data: { slug: orgSlug } });
-          if (r.org) {
-            resolvedOrg = r.org as any;
-            setOrgInfo(resolvedOrg);
+          return null;
+        })(),
+        (async () => {
+          if (!stored) return null;
+          try {
+            return await loadAttempt({ data: { attemptId: stored.id, reportToken: stored.token } });
+          } catch {
+            return null;
           }
-        } catch {}
-      }
+        })(),
+      ]);
 
       try {
         // If there's a stored attempt, prefer ITS version (e.g. from an activity invite).
-        const stored = loadStored();
-        let vid: string | null = null;
-        let storedAttemptInfo: Awaited<ReturnType<typeof loadAttempt>> | null = null;
-        if (stored) {
-          try {
-            storedAttemptInfo = await loadAttempt({ data: { attemptId: stored.id, reportToken: stored.token } });
-            if (storedAttemptInfo?.versionId) vid = storedAttemptInfo.versionId;
-          } catch {
-            storedAttemptInfo = null;
-          }
-        }
+        let vid: string | null = storedAttemptInfo?.versionId ?? null;
         if (!vid) vid = resolvedOrg?.version_id ?? null;
         if (!vid) {
           const { data: ver, error: vErr } = await supabase
@@ -137,8 +147,20 @@ function AssessmentPage() {
         }
         setVersionId(vid);
 
+        // Preamble, version questions and dimension intros are independent of one
+        // another — fetching them concurrently turns three round-trips into one.
+        const [preambleConfig, questionsRes, introsRes] = await Promise.all([
+          loadPreamble(),
+          supabase
+            .from("questions")
+            .select("id, position, tag, dimension, preamble_key, prompt, helper_text, question_options(id, label, body, score, preamble_value, position)")
+            .eq("version_id", vid!)
+            .neq("tag", "preamble")
+            .order("position"),
+          loadIntros().catch(() => ({ intros: [] as any[] })),
+        ]);
+
         // Load global preamble (fixed across all versions)
-        const preambleConfig = await loadPreamble();
         const preambleQs: Question[] = preambleConfig.questions.map((pq, i) => ({
           id: `preamble:${pq.key}`,
           position: i + 1,
@@ -158,13 +180,8 @@ function AssessmentPage() {
           })),
         }));
 
-        // Load version questions (excluding any legacy per-version preamble rows)
-        const { data: qs, error: qErr } = await supabase
-          .from("questions")
-          .select("id, position, tag, dimension, preamble_key, prompt, helper_text, question_options(id, label, body, score, preamble_value, position)")
-          .eq("version_id", vid!)
-          .neq("tag", "preamble")
-          .order("position");
+        // Version questions (excluding any legacy per-version preamble rows)
+        const { data: qs, error: qErr } = questionsRes;
         if (qErr) throw qErr;
         const versionQs: Question[] = (qs ?? []).map((q: any) => ({
           ...q,
@@ -186,8 +203,7 @@ function AssessmentPage() {
           return a.position - b.position;
         });
 
-        // Load dimension intros and inject a separator screen before each dimension's first question
-        const introsRes = await loadIntros().catch(() => ({ intros: [] as any[] }));
+        // Inject a separator screen before each dimension's first question
         const introByDim: Record<string, { eyebrow: string | null; title: string; body: string | null; enabled: boolean }> = {};
         for (const it of introsRes.intros ?? []) {
           if (it.enabled) introByDim[it.dimension] = it;
@@ -220,30 +236,33 @@ function AssessmentPage() {
         ];
         setQuestions(merged);
 
-        if (stored && storedAttemptInfo) {
-          const r = storedAttemptInfo;
-          if (r.status === "in_progress") {
-            setAttemptId(stored.id);
-            setReportToken(stored.token);
-            const preambleAnswers: Record<string, string> = {};
-            for (const pq of preambleQs) {
-              const k = pq.preamble_key!;
-              const v = (r as any).preamble?.[k];
-              if (v) preambleAnswers[pq.id] = `preamble:${k}:${v}`;
-            }
-            const all = { ...preambleAnswers, ...r.answers };
-            setAnswers(all);
-            const firstUnans = merged.findIndex((q) => !q.is_intro && !all[q.id]);
-            if (firstUnans > 0) setCursor(firstUnans);
-            setStage("running");
-          } else if (r.status === "completed") {
-            setPreviousAttempt({ id: stored.id, token: stored.token });
-            setStage("completed");
+        const r = stored ? storedAttemptInfo : null;
+        if (stored && r && r.status === "in_progress") {
+          setAttemptId(stored.id);
+          setReportToken(stored.token);
+          const preambleAnswers: Record<string, string> = {};
+          for (const pq of preambleQs) {
+            const k = pq.preamble_key!;
+            const v = (r as any).preamble?.[k];
+            if (v) preambleAnswers[pq.id] = `preamble:${k}:${v}`;
           }
+          const all = { ...preambleAnswers, ...r.answers };
+          setAnswers(all);
+          const firstUnans = merged.findIndex((q) => !q.is_intro && !all[q.id]);
+          if (firstUnans > 0) setCursor(firstUnans);
+          setStage("running");
+        } else if (stored && r && r.status === "completed") {
+          setPreviousAttempt({ id: stored.id, token: stored.token });
+          setStage("completed");
+        } else {
+          // No resumable attempt (none stored, or the stored token is stale/unreadable).
+          // Fall through to the landing page — never leave the loading stage hanging.
+          setStage("intro");
         }
       } catch (e: any) {
         console.error(e);
         setError(e.message ?? "Failed to load assessment");
+        setStage("intro");
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -340,6 +359,21 @@ function AssessmentPage() {
       <Shell>
         <p className="font-mono text-xs text-destructive">{error}</p>
       </Shell>
+    );
+  }
+
+  // ---- Resuming a stored attempt: hold a quiet screen rather than flashing the landing page ----
+  if (stage === "loading") {
+    return (
+      <div className="min-h-screen bg-background text-foreground font-display flex flex-col">
+        <SiteHeader />
+        <main className="flex-1 max-w-xl mx-auto w-full px-6 py-32 flex items-start">
+          <p className="font-mono text-xs uppercase tracking-[0.3em] text-muted-foreground animate-pulse">
+            Restoring your assessment…
+          </p>
+        </main>
+        <SiteFooter />
+      </div>
     );
   }
 
@@ -593,7 +627,7 @@ function AssessmentPage() {
                   className="w-full md:w-auto group bg-foreground text-background px-12 py-6 flex items-center justify-between md:justify-start gap-12 hover:bg-accent transition-all duration-300 disabled:opacity-40"
                 >
                   <span className="font-mono text-xs uppercase tracking-[0.2em]">
-                    {starting ? "Preparing…" : "Start the assessment"}
+                    {starting ? "Preparing…" : !questions ? "Loading questions…" : "Start the assessment"}
                   </span>
                   <svg className="w-5 h-5 group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M14 5l7 7m0 0l-7 7m7-7H3" />

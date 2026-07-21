@@ -7,7 +7,7 @@
 /*
  * VCL AI Readiness Assessment — Instrumental Editorial design system.
  * Warm paper background, near-black foreground, ember accent.
- * Fonts: Inter (display), JetBrains Mono (mono), Playfair Display italic (serif accent).
+ * Fonts: Inter (display), JetBrains Mono (mono), Gotham/Montserrat (accent).
  */
 
 @theme inline {
@@ -47,7 +47,7 @@
 
   --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --font-serif: "Playfair Display", ui-serif, Georgia, serif;
+  --font-serif: "Gotham", "Montserrat", ui-sans-serif, system-ui, sans-serif;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
