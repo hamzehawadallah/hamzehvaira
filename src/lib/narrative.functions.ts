@@ -4,6 +4,7 @@ import { generateText, Output } from "ai";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { getAiModel } from "./ai-model.server";
 import { DIMENSION_LABEL, MATRIX_CELL_DESCRIPTION, type ComputedScores } from "./scoring";
+import { lookupBenchmark } from "./benchmarks.functions";
 
 
 const NarrativeSchema = z.object({
@@ -32,7 +33,7 @@ export const generateNarrative = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ narrative: Narrative }> => {
     const { data: attempt, error } = await supabaseAdmin
       .from("assessment_attempts")
-      .select("id, report_token, scores, matrix_cell, maturity_level, role_tier, fn_area, ai_exposure, sector, narrative")
+      .select("id, report_token, scores, matrix_cell, maturity_level, role_tier, fn_area, ai_exposure, sector, context_answers, narrative")
       .eq("id", data.attemptId)
       .single();
     if (error || !attempt) throw new Error("Attempt not found");
@@ -49,32 +50,31 @@ export const generateNarrative = createServerFn({ method: "POST" })
       .map((d) => `- ${DIMENSION_LABEL[d.dimension]}: readiness ${d.readiness.toFixed(2)}, willingness ${d.willingness.toFixed(2)}, composite ${d.fit.toFixed(2)}`)
       .join("\n");
 
-    // Fetch matching benchmark (role × function × sector) and compute its overall = avg of 4 dim readiness scores.
+    // Fetch matching benchmark via the configured benchmark axes (version-scoped axes_key lookup)
+    // and compute its overall = avg of 4 dim readiness scores.
     let benchmarkOverall = "unavailable";
-    let benchmarkLines = "- Benchmark not available for this role × function × sector combination.";
+    let benchmarkLines = "- Benchmark not available for this combination.";
     let benchmarkDelta = "n/a";
-    if (attempt.role_tier && attempt.fn_area && attempt.sector) {
-      const { data: bench } = await supabaseAdmin
-        .from("benchmarks")
-        .select("digital_readiness, behavioural_readiness, functional_readiness, creative_readiness")
-        .eq("role_tier", attempt.role_tier as any)
-        .eq("fn_area", attempt.fn_area)
-        .eq("sector", attempt.sector)
-        .maybeSingle();
-      if (bench) {
-        const vals = [bench.digital_readiness, bench.behavioural_readiness, bench.functional_readiness, bench.creative_readiness]
-          .filter((v): v is number => typeof v === "number");
-        if (vals.length) {
-          const avg = vals.reduce((s, n) => s + n, 0) / vals.length;
-          benchmarkOverall = avg.toFixed(2);
-          benchmarkDelta = (scores.maturity - avg).toFixed(2);
-          benchmarkLines = [
-            `- Digital benchmark: ${bench.digital_readiness?.toFixed(2) ?? "—"}`,
-            `- Behavioural benchmark: ${bench.behavioural_readiness?.toFixed(2) ?? "—"}`,
-            `- Functional benchmark: ${bench.functional_readiness?.toFixed(2) ?? "—"}`,
-            `- Creative benchmark: ${bench.creative_readiness?.toFixed(2) ?? "—"}`,
-          ].join("\n");
-        }
+    const attemptAxes: Record<string, string> = {
+      ...((attempt.context_answers ?? {}) as Record<string, string>),
+      ...(attempt.role_tier ? { role_tier: attempt.role_tier as string } : {}),
+      ...(attempt.fn_area ? { fn_area: attempt.fn_area as string } : {}),
+      ...(attempt.sector ? { sector: attempt.sector as string } : {}),
+    };
+    const bench = await lookupBenchmark(attemptAxes);
+    if (bench) {
+      const vals = [bench.digital_readiness, bench.behavioural_readiness, bench.functional_readiness, bench.creative_readiness]
+        .filter((v): v is number => typeof v === "number");
+      if (vals.length) {
+        const avg = vals.reduce((s, n) => s + n, 0) / vals.length;
+        benchmarkOverall = avg.toFixed(2);
+        benchmarkDelta = (scores.maturity - avg).toFixed(2);
+        benchmarkLines = [
+          `- Digital benchmark: ${bench.digital_readiness?.toFixed(2) ?? "—"}`,
+          `- Behavioural benchmark: ${bench.behavioural_readiness?.toFixed(2) ?? "—"}`,
+          `- Functional benchmark: ${bench.functional_readiness?.toFixed(2) ?? "—"}`,
+          `- Creative benchmark: ${bench.creative_readiness?.toFixed(2) ?? "—"}`,
+        ].join("\n");
       }
     }
 

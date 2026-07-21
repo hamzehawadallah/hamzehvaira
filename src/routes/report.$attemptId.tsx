@@ -130,6 +130,7 @@ type Attempt = {
   fn_area: string | null;
   ai_exposure: string | null;
   sector: string | null;
+  context_answers: Record<string, string> | null;
   narrative: Narrative | null;
   respondent_name: string | null;
   respondent_email: string | null;
@@ -186,11 +187,12 @@ function ReportPage() {
 
   // Load AI-generated benchmark for this combo
   useEffect(() => {
-    if (!attempt || !attempt.role_tier || !attempt.fn_area || !attempt.sector) return;
+    if (!attempt) return;
     fetchBenchmark({ data: {
-      role_tier: attempt.role_tier,
-      fn_area: attempt.fn_area,
-      sector: attempt.sector,
+      ...(attempt.role_tier ? { role_tier: attempt.role_tier } : {}),
+      ...(attempt.fn_area ? { fn_area: attempt.fn_area } : {}),
+      ...(attempt.sector ? { sector: attempt.sector } : {}),
+      axes: attempt.context_answers ?? {},
     }})
       .then((r) => setBenchmark(r.benchmark))
       .catch(() => {/* benchmark optional */});

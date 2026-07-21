@@ -115,6 +115,26 @@ export const listBenchmarks = createServerFn({ method: "POST" })
  * (and supports the legacy {role_tier, fn_area, sector} call shape).
  * Only the keys currently flagged as benchmark axes contribute to the lookup.
  */
+export async function lookupBenchmark(
+  combined: AxesMap,
+  versionId?: string
+): Promise<Benchmark | null> {
+  const vId = versionId ?? (await getActiveVersionId());
+  const allAxes = await loadBenchmarkAxes();
+  const flaggedKeys = allAxes.map((a) => a.key);
+  const filtered: AxesMap = {};
+  for (const k of flaggedKeys) if (combined[k]) filtered[k] = combined[k];
+  if (Object.keys(filtered).length !== flaggedKeys.length) return null;
+  const axesKey = makeAxesKey(filtered);
+  const { data: row } = await supabaseAdmin
+    .from("benchmarks")
+    .select("*")
+    .eq("version_id", vId)
+    .eq("axes_key", axesKey)
+    .maybeSingle();
+  return row ? rowToBenchmark(row) : null;
+}
+
 export const getBenchmarkFor = createServerFn({ method: "POST" })
   .inputValidator((input) =>
     z.object({
@@ -126,26 +146,13 @@ export const getBenchmarkFor = createServerFn({ method: "POST" })
     }).parse(input)
   )
   .handler(async ({ data }): Promise<{ benchmark: Benchmark | null }> => {
-    const versionId = data.versionId ?? (await getActiveVersionId());
-    const allAxes = await loadBenchmarkAxes();
-    const flaggedKeys = allAxes.map((a) => a.key);
     const combined: AxesMap = {
       ...(data.role_tier ? { role_tier: data.role_tier } : {}),
       ...(data.fn_area ? { fn_area: data.fn_area } : {}),
       ...(data.sector ? { sector: data.sector } : {}),
       ...(data.axes ?? {}),
     };
-    const filtered: AxesMap = {};
-    for (const k of flaggedKeys) if (combined[k]) filtered[k] = combined[k];
-    if (Object.keys(filtered).length !== flaggedKeys.length) return { benchmark: null };
-    const axesKey = makeAxesKey(filtered);
-    const { data: row } = await supabaseAdmin
-      .from("benchmarks")
-      .select("*")
-      .eq("version_id", versionId)
-      .eq("axes_key", axesKey)
-      .maybeSingle();
-    return { benchmark: row ? rowToBenchmark(row) : null };
+    return { benchmark: await lookupBenchmark(combined, data.versionId) };
   });
 
 /* ---------------- AI generation ---------------- */

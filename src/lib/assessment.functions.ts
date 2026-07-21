@@ -116,7 +116,7 @@ export const getReportByToken = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { data: attempt, error } = await supabaseAdmin
       .from("assessment_attempts")
-      .select("id, status, completed_at, scores, matrix_cell, maturity_level, role_tier, fn_area, ai_exposure, sector, narrative, report_token, respondent_name, respondent_email")
+      .select("id, status, completed_at, scores, matrix_cell, maturity_level, role_tier, fn_area, ai_exposure, sector, context_answers, narrative, report_token, respondent_name, respondent_email")
       .eq("id", data.attemptId)
       .maybeSingle();
     if (error) throw new Error(error.message);
