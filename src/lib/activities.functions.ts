@@ -89,12 +89,26 @@ export const getActivity = createServerFn({ method: "POST" })
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     await assertSuperAdmin(context.userId);
-    const { data: act, error } = await supabaseAdmin
+    const { data: base, error } = await supabaseAdmin
       .from("assessment_activities")
-      .select("id, name, organization_id, version_id, status, created_at, public_token, public_link_enabled")
+      .select("id, name, organization_id, version_id, status, created_at")
       .eq("id", data.id)
       .single();
-    if (error || !act) throw new Error("Activity not found");
+    if (error || !base) throw new Error("Activity not found");
+
+    // The share-link columns arrive with a migration that may not have reached this
+    // database yet. Read them separately so a pending migration degrades to "link
+    // unavailable" instead of failing the whole activity lookup.
+    const { data: linkCols } = await supabaseAdmin
+      .from("assessment_activities")
+      .select("public_token, public_link_enabled")
+      .eq("id", data.id)
+      .maybeSingle();
+    const act = {
+      ...base,
+      public_token: linkCols?.public_token ?? null,
+      public_link_enabled: linkCols?.public_link_enabled ?? false,
+    };
 
     const [{ data: org }, { data: ver }, { data: parts }, { data: atts }] = await Promise.all([
       act.organization_id
@@ -104,7 +118,15 @@ export const getActivity = createServerFn({ method: "POST" })
       supabaseAdmin.from("activity_participants")
         .select("id, email, name, invite_token, invited_at, last_emailed_at, source")
         .eq("activity_id", act.id)
-        .order("invited_at", { ascending: true }),
+        .order("invited_at", { ascending: true })
+        .then((r) =>
+          r.error
+            ? supabaseAdmin.from("activity_participants")
+                .select("id, email, name, invite_token, invited_at, last_emailed_at")
+                .eq("activity_id", act.id)
+                .order("invited_at", { ascending: true })
+            : r
+        ),
       supabaseAdmin.from("assessment_attempts")
         .select("id, respondent_email, status, started_at, completed_at, report_token, maturity_level, matrix_cell")
         .eq("activity_id", act.id),

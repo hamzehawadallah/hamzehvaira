@@ -223,32 +223,41 @@ function ActivityDetailPage() {
               Anyone who opens this link can take the assessment. They're enrolled as a participant of
               this activity and their results roll up into the cohort report.
             </p>
-            <div className="border border-border p-3 mb-4 overflow-x-auto">
-              <code className={`font-mono text-xs whitespace-nowrap ${data.activity.public_link_enabled ? "" : "line-through opacity-50"}`}>
-                {publicLink || "—"}
-              </code>
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <button
-                onClick={() => copy(publicLink, "public")}
-                disabled={!publicLink || !data.activity.public_link_enabled}
-                className="px-4 py-2 border border-foreground font-mono text-[11px] uppercase tracking-widest hover:bg-foreground hover:text-background transition-colors disabled:opacity-40"
-              >
-                {copied === "public" ? "Copied" : "Copy link"}
-              </button>
-              <button
-                onClick={onTogglePublicLink}
-                className="px-4 py-2 border border-border font-mono text-[11px] uppercase tracking-widest text-muted-foreground hover:border-foreground hover:text-foreground transition-colors"
-              >
-                {data.activity.public_link_enabled ? "Turn link off" : "Turn link on"}
-              </button>
-              <button
-                onClick={onRegeneratePublicLink}
-                className="px-4 py-2 border border-border font-mono text-[11px] uppercase tracking-widest text-muted-foreground hover:border-destructive hover:text-destructive transition-colors"
-              >
-                Generate new link
-              </button>
-            </div>
+            {!data.activity.public_token ? (
+              <p className="font-mono text-xs text-muted-foreground border border-border p-3">
+                Unavailable — the database migration that adds shareable links hasn't been applied yet.
+                Everything else on this page works as normal.
+              </p>
+            ) : (
+              <>
+                <div className="border border-border p-3 mb-4 overflow-x-auto">
+                  <code className={`font-mono text-xs whitespace-nowrap ${data.activity.public_link_enabled ? "" : "line-through opacity-50"}`}>
+                    {publicLink || "—"}
+                  </code>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    onClick={() => copy(publicLink, "public")}
+                    disabled={!publicLink || !data.activity.public_link_enabled}
+                    className="px-4 py-2 border border-foreground font-mono text-[11px] uppercase tracking-widest hover:bg-foreground hover:text-background transition-colors disabled:opacity-40"
+                  >
+                    {copied === "public" ? "Copied" : "Copy link"}
+                  </button>
+                  <button
+                    onClick={onTogglePublicLink}
+                    className="px-4 py-2 border border-border font-mono text-[11px] uppercase tracking-widest text-muted-foreground hover:border-foreground hover:text-foreground transition-colors"
+                  >
+                    {data.activity.public_link_enabled ? "Turn link off" : "Turn link on"}
+                  </button>
+                  <button
+                    onClick={onRegeneratePublicLink}
+                    className="px-4 py-2 border border-border font-mono text-[11px] uppercase tracking-widest text-muted-foreground hover:border-destructive hover:text-destructive transition-colors"
+                  >
+                    Generate new link
+                  </button>
+                </div>
+              </>
+            )}
           </section>
         )}
 
