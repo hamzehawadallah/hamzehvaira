@@ -8,17 +8,17 @@ import { lookupBenchmark } from "./benchmarks.functions";
 
 
 const NarrativeSchema = z.object({
-  headline: z.string().describe("A single declarative sentence (max 14 words) capturing this respondent's posture."),
-  intro: z.string().describe("Two short paragraphs (3-4 sentences each) framing the overall result in plain, consulting-grade language. No fluff. Refer to the matrix cell by name."),
+  headline: z.string().describe("One plain sentence (max 14 words) summing up where this person stands. Everyday words only."),
+  intro: z.string().describe("Two short paragraphs (3-4 sentences each) explaining the overall result in plain English. Name the profile and say what it means. Short sentences, no jargon, no filler."),
   dimensions: z.array(z.object({
     dimension: z.enum(["digital", "behavioural", "functional", "creative"]),
-    commentary: z.string().describe("2-3 sentences interpreting this dimension's readiness vs willingness for this specific respondent."),
+    commentary: z.string().describe("2-3 short, plain-English sentences on what this person's readiness and willingness scores mean for this area."),
   })).length(4),
-  matrix_interpretation: z.string().describe("3-4 sentences interpreting what occupying the named matrix cell means for someone in this role/function/sector."),
+  matrix_interpretation: z.string().describe("3-4 short, plain-English sentences on what this profile means day to day for someone in this role, function and sector."),
   recommendations: z.array(z.object({
-    title: z.string().describe("Imperative verb phrase, max 8 words."),
-    body: z.string().describe("1-2 sentences explaining the action and the expected effect."),
-  })).min(3).max(5).describe("3-5 specific, sequenced next moves. Concrete, not generic."),
+    title: z.string().describe("A short instruction starting with a verb, max 8 words. Plain words."),
+    body: z.string().describe("1-2 plain sentences: what to do, and what it should change."),
+  })).min(3).max(5).describe("3-5 clear next steps in the order they should be taken. Specific and practical, not generic advice."),
 });
 
 export type Narrative = z.infer<typeof NarrativeSchema>;

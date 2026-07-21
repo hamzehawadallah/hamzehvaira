@@ -218,19 +218,19 @@ export const getOrgAggregate = createServerFn({ method: "POST" })
   });
 
 const OrgNarrativeSchema = z.object({
-  headline: z.string().describe("Single declarative sentence (max 16 words) summarising the cohort's posture."),
-  intro: z.string().describe("Two short paragraphs (3-4 sentences each) framing what the aggregate reveals about this organisation. Consulting-grade, sober."),
+  headline: z.string().describe("One plain sentence (max 16 words) summing up where this group stands. Everyday words only."),
+  intro: z.string().describe("Two short paragraphs (3-4 sentences each) explaining in plain English what the results say about this organisation. Short sentences, no jargon, no filler."),
   strengths: z.array(z.object({
-    title: z.string().describe("Imperative noun phrase, max 8 words."),
-    body: z.string().describe("1-2 sentences referencing the specific numbers."),
+    title: z.string().describe("A short, plain label, max 8 words."),
+    body: z.string().describe("1-2 plain sentences quoting the relevant numbers and saying why they matter."),
   })).min(2).max(4),
   gaps: z.array(z.object({
-    title: z.string().describe("Imperative noun phrase, max 8 words."),
-    body: z.string().describe("1-2 sentences referencing the specific numbers."),
+    title: z.string().describe("A short, plain label, max 8 words."),
+    body: z.string().describe("1-2 plain sentences quoting the relevant numbers and saying why they matter."),
   })).min(2).max(4),
   recommendations: z.array(z.object({
-    title: z.string().describe("Imperative verb phrase, max 8 words."),
-    body: z.string().describe("1-2 sentences specifying the action and expected effect for the cohort."),
+    title: z.string().describe("A short instruction starting with a verb, max 8 words. Plain words."),
+    body: z.string().describe("1-2 plain sentences: what the organisation should do, and what it should change."),
   })).min(3).max(5),
 });
 

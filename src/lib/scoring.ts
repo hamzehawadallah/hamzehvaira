@@ -46,15 +46,15 @@ export const MATRIX_CELLS: Record<Band, Record<Band, string>> = {
 };
 
 export const MATRIX_CELL_DESCRIPTION: Record<string, string> = {
-  "Unengaged": "Limited on both fronts — the starting point. Focus on awareness, foundational literacy, and one small first practice.",
-  "Pragmatic User": "Uses AI in practice without deeper framework — functional but vulnerable. Add the cognitive layer beneath existing behaviour.",
-  "Instinctive Adopter": "High activity without conceptual grounding — most exposed to AI mistakes. Urgent: build framework before scaling activity further.",
-  "Hesitant Observer": "Some understanding, minimal engagement — watching others move first. Focus on low-risk first steps to build behavioural confidence.",
-  "Developing Professional": "Average across both — steady but undifferentiated. Identify which dimension to deepen first.",
-  "Confident Operator": "Active without full framework — risk of advancing without rigour. Build evaluative habits: verification, disclosure, structured judgment.",
-  "Reluctant Expert": "Understands AI deeply but does not act on it — barriers are cultural, structural, or risk-related. Remove barriers, not build capability.",
-  "Cautious Strategist": "Has the framework, applies it selectively — ready to scale but holding back. Expand the contexts in which AI is used openly.",
-  "Integrated Practitioner": "Aligned on insight and practice — equipped to lead others through AI transition. Shift from personal development to organisational influence.",
+  "Unengaged": "Little knowledge and little use so far — this is the starting point. Learn the basics, then try one small, safe experiment.",
+  "Pragmatic User": "Uses AI, but without much understanding of how it works. Build the understanding behind the habit.",
+  "Instinctive Adopter": "Uses AI a lot, with little grounding — most likely to be caught out by AI errors. Build understanding before doing more.",
+  "Hesitant Observer": "Understands some of it, but rarely uses it — waiting for others to move first. Start with low-risk steps to build confidence.",
+  "Developing Professional": "Steady across the board, with no clear strength yet. Pick one area to go deeper in.",
+  "Confident Operator": "Very active, still filling gaps in understanding. Build habits of checking the output, being open about AI use, and judging results carefully.",
+  "Reluctant Expert": "Knows AI well but rarely uses it — something is getting in the way: culture, process, or risk. Remove the blockers rather than add training.",
+  "Cautious Strategist": "Understands AI and uses it selectively — ready to do more, but holding back. Widen where AI is used openly.",
+  "Integrated Practitioner": "Understanding and practice line up — ready to lead. Shift from personal skill to helping others.",
 };
 
 export function computeScores(answers: AnswerInput[]): ComputedScores {
