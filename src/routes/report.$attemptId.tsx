@@ -518,6 +518,16 @@ function ReportPage() {
                       </div>
                       <ScoreBar value={d?.fit ?? 0} ideal={d?.idealVal ?? 2.5} />
                     </div>
+                    <div className="flex gap-6 mt-4 pt-4" style={{ borderTop: "var(--vcl-border)" }}>
+                      <div>
+                        <div className="vcl-mono-tag" style={{ color: "var(--vcl-fg2)" }}>READINESS</div>
+                        <div className="vcl-mono mt-1" style={{ fontSize: 18 }}>{d?.readiness.toFixed(2) ?? "—"}</div>
+                      </div>
+                      <div>
+                        <div className="vcl-mono-tag" style={{ color: "var(--vcl-fg2)" }}>WILLINGNESS</div>
+                        <div className="vcl-mono mt-1" style={{ fontSize: 18 }}>{d?.willingness.toFixed(2) ?? "—"}</div>
+                      </div>
+                    </div>
                     <p className="mt-4" style={{ fontSize: 15, lineHeight: 1.55 }}>{nd.commentary}</p>
                   </div>
                 );
