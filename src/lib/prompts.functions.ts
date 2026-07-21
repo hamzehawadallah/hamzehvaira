@@ -2,8 +2,19 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { DIMENSIONS, DIMENSION_LABEL, DIMENSION_DESCRIPTION } from "./scoring";
 
 export type PromptKey = "benchmark" | "narrative" | "org_narrative";
+
+/**
+ * The canonical definition of the 4 domains, injected verbatim into every
+ * prompt so the model analyses each domain against what it actually measures.
+ */
+const DOMAIN_BLOCK = [
+  `THE 4 DOMAINS — what each one measures`,
+  `Analyse every domain strictly against the definition below. Never widen a domain beyond it, and never comment on a domain using another domain's meaning.`,
+  ...DIMENSIONS.map((d) => `- ${DIMENSION_LABEL[d]} — ${DIMENSION_DESCRIPTION[d]}.`),
+].join("\n");
 
 export type PromptMeta = {
   key: PromptKey;
@@ -32,11 +43,8 @@ export const PROMPT_DEFS: Record<PromptKey, PromptMeta> = {
       `- Function area: {{fn_label}}`,
       `- Sector: {{sector_label}}`,
       ``,
-      `DIMENSIONS (rate each on the 1.00–4.00 readiness scale)`,
-      `- Digital — fluency with AI tools, prompting, data, workflow integration.`,
-      `- Behavioural — habits of curiosity, experimentation, learning, prudence with AI.`,
-      `- Functional — applying AI to domain-specific work in this function and sector.`,
-      `- Creative — generative thinking, reframing, novel use-cases beyond automation.`,
+      DOMAIN_BLOCK,
+      `Rate each domain on the 1.00–4.00 readiness scale.`,
       ``,
       `SCALE BANDS`,
       `- 1.00–1.99 Low — limited capability, mostly unaware or unpractised.`,
@@ -84,6 +92,8 @@ export const PROMPT_DEFS: Record<PromptKey, PromptMeta> = {
       `- Explain a term the first time you use it, in a few plain words.`,
       `- Be direct and factual. No marketing language, no hype, no emojis, no filler bullets.`,
       ``,
+      DOMAIN_BLOCK,
+      ``,
       `VAIRA FRAMEWORK — 9-CELL TYPOLOGY (Readiness × Willingness)`,
       `Use ONLY these profile names — never invent or substitute others:`,
       `- Unengaged (Low R × Low W) — little knowledge and little use so far. Start with the basics and one small, safe experiment.`,
@@ -117,6 +127,7 @@ export const PROMPT_DEFS: Record<PromptKey, PromptMeta> = {
       `{{dim_lines}}`,
       ``,
       `Write the report to the respondent, using "you" and "your". Always name their profile exactly as listed above. In the intro, say plainly whether their overall score sits above or below the {{benchmark_overall}} benchmark for people in similar roles. Quote the actual numbers rather than speaking in general terms.`,
+      `For each domain, write the commentary about what that domain measures — not about AI use in general. Digital is about how well they read and challenge AI output. Behavioural is about owning the result, saying when AI was used, and the norms around them at work. Functional is about how their role, workflows and the value they explain are changing. Creative is about judgement, working without a clear answer, and thinking above the tool. Tie the recommendations back to the domains that are weakest.`,
     ].join("\n"),
   },
   org_narrative: {
@@ -153,6 +164,8 @@ export const PROMPT_DEFS: Record<PromptKey, PromptMeta> = {
       `- Explain a term the first time you use it, in a few plain words.`,
       `- Be direct and factual. No marketing language, no hype, no emojis.`,
       ``,
+      DOMAIN_BLOCK,
+      ``,
       `ORGANISATION: {{org_name}}{{org_sector}}`,
       `Respondents in cohort: {{n}} of {{n_total}} total completed.`,
       `{{filter_desc}}`,
@@ -175,6 +188,7 @@ export const PROMPT_DEFS: Record<PromptKey, PromptMeta> = {
       `{{fn_lines}}`,
       ``,
       `Write for the organisation's leadership. Quote the actual numbers and say what they mean in practice. Do not invent respondent names.`,
+      `When you discuss a domain, interpret it strictly as defined above: Digital = AI literacy and critical evaluation of output; Behavioural = accountability, disclosure and AI culture; Functional = role evolution, workflow redesign and value articulation; Creative = judgement, ambiguity tolerance and higher-order reasoning. A low score in a domain means a gap in those specific things, and the actions you propose should address them.`,
     ].join("\n"),
   },
 };

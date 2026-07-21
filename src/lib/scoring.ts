@@ -11,6 +11,14 @@ export const DIMENSION_LABEL: Record<Dimension, string> = {
   creative: "Creative",
 };
 
+/** Canonical meaning of each of the 4 VAIRA domains. Drives report analysis. */
+export const DIMENSION_DESCRIPTION: Record<Dimension, string> = {
+  digital: "AI literacy and critical evaluation of AI outputs",
+  behavioural: "Accountability, disclosure, and workplace AI culture",
+  functional: "Role evolution, workflow redesign, and value articulation",
+  creative: "Judgment, ambiguity tolerance, and higher-order reasoning with AI",
+};
+
 export type AnswerInput = {
   dimension: Dimension | null;
   tag: Tag;
